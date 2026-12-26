@@ -1,0 +1,30 @@
+# Build outputs
+**/bin/
+**/obj/
+
+# IDE files
+.vs/
+.vscode/
+*.user
+*.suo
+
+# Local app state
+local-state.json
+
+build.log
+
+
+test.log
+
+
+artifacts/
+
+
+.qa-data/
+
+
+release/**/*.zip
+release/**/*.exe
+artifacts/**/*.zip
+artifacts/**/*.exe
+
