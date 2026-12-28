@@ -1,4 +1,6 @@
 # Tesselware PowerRoute 0.1.0
+[Product page](https://tesselware.github.io/site/apps/powerroute/) · [Latest release](https://github.com/Tesselware/powerroute/releases/latest) · [Actions](https://github.com/Tesselware/powerroute/actions)
+
 
 PowerRoute, локальный менеджер профилей питания для Windows 11 от Tesselware Labs. Брендовая основа проекта: `Tesselware`, `Tesselware Labs` и tagline `Open-source tools for a calmer Windows`.
 
@@ -110,5 +112,6 @@ PowerRoute сохраняет состояние в:
 ## Безопасная граница
 
 Код платформы использует только read-only вызовы. `PowerSetActiveScheme`, операции записи параметров, Task Scheduler, реестр, сеть и elevation в релиз 0.1.0 не входят.
+
 
 
