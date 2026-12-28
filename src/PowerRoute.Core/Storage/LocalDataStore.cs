@@ -72,5 +72,31 @@ public sealed class LocalDataStore
             state.History.RemoveRange(maxEntries, state.History.Count - maxEntries);
         }
     }
+
+    public static void AddSwitchRecord(LocalDataState state, PowerPlanSwitchRecord record, int maxEntries = 30)
+    {
+        state.SwitchHistory.Insert(0, record);
+        if (state.SwitchHistory.Count > maxEntries)
+        {
+            state.SwitchHistory.RemoveRange(maxEntries, state.SwitchHistory.Count - maxEntries);
+        }
+    }
+
+    public static void SetBackup(LocalDataState state, PowerPlanBackup backup)
+    {
+        state.LastSwitchBackup = backup;
+    }
+
+    public static void MarkBackupReverted(LocalDataState state, DateTimeOffset revertedAt)
+    {
+        if (state.LastSwitchBackup is null)
+        {
+            return;
+        }
+
+        state.LastSwitchBackup.IsReverted = true;
+        state.LastSwitchBackup.RevertedAt = revertedAt;
+    }
 }
+
 

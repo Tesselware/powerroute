@@ -109,8 +109,8 @@ public sealed class WindowsPowerStateReader : IPowerStateReader
                 CreateNoWindow = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.Unicode,
-                StandardErrorEncoding = Encoding.Unicode
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8
             }
         };
 
@@ -178,5 +178,6 @@ public sealed class WindowsPowerStateReader : IPowerStateReader
         public int BatteryFullLifeTime;
     }
 }
+
 
 

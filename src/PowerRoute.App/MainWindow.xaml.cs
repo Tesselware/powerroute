@@ -1,8 +1,8 @@
-using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Input;
 using System.Windows.Media;
 using PowerRoute.Core.Models;
 using PowerRoute.Core.Services;
@@ -14,10 +14,13 @@ namespace PowerRoute.App;
 public partial class MainWindow : Window
 {
     private readonly IPowerStateReader _reader = new WindowsPowerStateReader();
+    private readonly IPowerPlanManager _planManager = new WindowsPowerPlanManager();
     private readonly LocalDataStore _store = new();
     private readonly Dictionary<string, UIElement> _panels;
     private readonly Dictionary<string, Button> _navigationButtons;
     private LocalDataState _localState = new();
+    private IReadOnlyList<PowerPlanInfo> _plans = [];
+    private PowerStateSnapshot? _currentSnapshot;
     private CancellationTokenSource? _refreshCancellation;
     private bool _isBusy;
 
@@ -27,6 +30,14 @@ public partial class MainWindow : Window
 
         OverviewHistoryItems.ItemTemplate = CreateSnapshotTemplate();
         HistoryItems.ItemTemplate = CreateSnapshotTemplate();
+        SwitchHistoryItems.ItemTemplate = CreateSwitchTemplate();
+        RuleSourceComboBox.ItemsSource = new[]
+        {
+            new RuleSourceOption(PowerRuleSource.Ac, "Когда компьютер работает от сети"),
+            new RuleSourceOption(PowerRuleSource.Battery, "Когда компьютер работает от батареи")
+        };
+        RuleSourceComboBox.SelectedIndex = 0;
+
         _panels = new Dictionary<string, UIElement>(StringComparer.OrdinalIgnoreCase)
         {
             ["Overview"] = OverviewPanel,
@@ -56,7 +67,9 @@ public partial class MainWindow : Window
             _localState = await _store.LoadAsync();
             ApplyTheme(_localState.Settings.Theme);
             DataPathText.Text = $"Файл состояния: {_store.DataFilePath}";
+            RenderSettings();
             RenderHistory();
+            RenderRules();
             await RefreshAsync();
         }
         catch (Exception exception)
@@ -73,12 +86,36 @@ public partial class MainWindow : Window
         _refreshCancellation?.Cancel();
     }
 
+    private async void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (!_localState.Settings.HotkeysEnabled || Keyboard.Modifiers != (ModifierKeys.Control | ModifierKeys.Shift))
+        {
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.R:
+                e.Handled = true;
+                await RefreshAsync();
+                break;
+            case Key.P:
+                e.Handled = true;
+                SetActiveSection("Profiles");
+                break;
+            case Key.H:
+                e.Handled = true;
+                SetActiveSection("History");
+                break;
+        }
+    }
+
     private async void RefreshButton_Click(object sender, RoutedEventArgs e)
     {
         await RefreshAsync();
     }
 
-    private async Task RefreshAsync()
+    private async Task RefreshAsync(bool evaluateAutomaticRules = true)
     {
         if (_isBusy)
         {
@@ -96,9 +133,20 @@ public partial class MainWindow : Window
         try
         {
             var snapshot = await _reader.ReadAsync(_refreshCancellation.Token);
+            _plans = await _planManager.GetPlansAsync(_refreshCancellation.Token);
+
+            if (evaluateAutomaticRules && await TryApplyAutomaticRuleAsync(snapshot, _plans, _refreshCancellation.Token))
+            {
+                snapshot = await _reader.ReadAsync(_refreshCancellation.Token);
+                _plans = await _planManager.GetPlansAsync(_refreshCancellation.Token);
+            }
+
+            _currentSnapshot = snapshot;
             LocalDataStore.AddSnapshot(_localState, snapshot);
             await _store.SaveAsync(_localState, _refreshCancellation.Token);
             RenderSnapshot(snapshot);
+            RenderProfiles();
+            RenderRules();
             RenderHistory();
             FooterStatusText.Text = "Состояние обновлено безопасно";
         }
@@ -116,13 +164,53 @@ public partial class MainWindow : Window
             _isBusy = false;
             BusyBar.Visibility = Visibility.Collapsed;
             RefreshButton.IsEnabled = true;
-            _refreshCancellation.Dispose();
+            _refreshCancellation?.Dispose();
             _refreshCancellation = null;
         }
     }
 
+    private async Task<bool> TryApplyAutomaticRuleAsync(
+        PowerStateSnapshot snapshot,
+        IReadOnlyList<PowerPlanInfo> plans,
+        CancellationToken cancellationToken)
+    {
+        if (!_localState.Settings.AutomaticRulesEnabled)
+        {
+            return false;
+        }
+
+        var source = snapshot.PowerSource switch
+        {
+            PowerSource.Ac => PowerRuleSource.Ac,
+            PowerSource.Battery => PowerRuleSource.Battery,
+            _ => (PowerRuleSource?)null
+        };
+        if (source is null)
+        {
+            return false;
+        }
+
+        var rule = _localState.Rules.FirstOrDefault(item => item.IsEnabled && item.Source == source.Value);
+        var target = rule is null ? null : plans.FirstOrDefault(plan => plan.Id == rule.TargetPlanId);
+        var current = plans.FirstOrDefault(plan => plan.IsActive);
+        if (rule is null || target is null || current is null || target.Id == current.Id)
+        {
+            return false;
+        }
+
+        var applied = await ApplyPlanWithBackupAsync(current, target, isUndo: false, "Автоматическое правило", cancellationToken);
+        if (applied)
+        {
+            rule.LastMatchedAt = DateTimeOffset.Now;
+            await _store.SaveAsync(_localState, cancellationToken);
+        }
+
+        return applied;
+    }
+
     private void RenderSnapshot(PowerStateSnapshot snapshot)
     {
+        _currentSnapshot = snapshot;
         ActivePlanText.Text = snapshot.ActivePlanName;
         SourceText.Text = snapshot.SourceLabel;
         BatteryText.Text = snapshot.BatteryLabel;
@@ -142,32 +230,23 @@ public partial class MainWindow : Window
         LastUpdatedText.Text = $"Проверено {snapshot.CapturedAt.LocalDateTime.ToString("HH:mm", CultureInfo.InvariantCulture)}";
         PlanStatusText.Text = snapshot.Warning is null ? "Активный план" : "Есть предупреждение";
         PlanStatusText.Foreground = (Brush)FindResource(snapshot.Warning is null ? "SuccessBrush" : "WarningBrush");
-        BuildProfiles(snapshot);
+        RenderUndo();
     }
 
-    private void RenderHistory()
-    {
-        var recent = _localState.History.Take(3).ToList();
-        OverviewHistoryItems.ItemsSource = recent;
-        HistoryItems.ItemsSource = _localState.History;
-        OverviewHistoryEmpty.Visibility = recent.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        HistoryEmpty.Visibility = _localState.History.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void BuildProfiles(PowerStateSnapshot snapshot)
+    private void RenderProfiles()
     {
         ProfilesItems.Items.Clear();
-        ProfilesItems.Items.Add(CreateProfileCard(
-            snapshot.ActivePlanName,
-            "Активный план, который вернула Windows.",
-            "Сейчас активен"));
-        ProfilesItems.Items.Add(CreateProfileCard(
-            "Доступ к профилям",
-            "В этом релизе PowerRoute читает активный план и не изменяет системные настройки.",
-            "Только чтение"));
+        ProfilesStatusText.Text = _plans.Count == 0
+            ? "Планы не найдены"
+            : $"Доступно планов: {_plans.Count}. Активный план отмечен зелёным статусом.";
+
+        foreach (var plan in _plans)
+        {
+            ProfilesItems.Items.Add(CreatePowerPlanCard(plan));
+        }
     }
 
-    private Border CreateProfileCard(string title, string description, string badge)
+    private Border CreatePowerPlanCard(PowerPlanInfo plan)
     {
         var border = new Border
         {
@@ -178,38 +257,339 @@ public partial class MainWindow : Window
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var stack = new StackPanel();
-        stack.Children.Add(new TextBlock { Text = title, Style = (Style)FindResource("SectionTitleTextStyle") });
+        stack.Children.Add(new TextBlock { Text = plan.Name, Style = (Style)FindResource("SectionTitleTextStyle") });
         stack.Children.Add(new TextBlock
         {
-            Text = description,
+            Text = $"GUID: {plan.Id}",
             Style = (Style)FindResource("MutedTextStyle"),
-            TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 5, 0, 0)
         });
         grid.Children.Add(stack);
-        var badgeBorder = new Border
+
+        var actionButton = new Button
         {
-            Background = (Brush)FindResource("AccentSoftBrush"),
-            CornerRadius = new CornerRadius(14),
-            Padding = new Thickness(10, 5, 10, 5),
-            VerticalAlignment = VerticalAlignment.Top,
+            Content = plan.IsActive ? "Активен" : "Переключить",
+            Tag = plan.Id,
+            IsEnabled = !plan.IsActive,
+            Style = (Style)FindResource(plan.IsActive ? "SecondaryButtonStyle" : "PrimaryButtonStyle"),
+            VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(20, 0, 0, 0)
         };
-        badgeBorder.Child = new TextBlock
-        {
-            Text = badge,
-            Style = (Style)FindResource("MutedTextStyle"),
-            FontSize = 12
-        };
-        Grid.SetColumn(badgeBorder, 1);
-        grid.Children.Add(badgeBorder);
+        actionButton.Click += SwitchPlanButton_Click;
+        Grid.SetColumn(actionButton, 1);
+        grid.Children.Add(actionButton);
         border.Child = grid;
         return border;
     }
 
-    private static string Shorten(string value, int maxLength)
+    private async void SwitchPlanButton_Click(object sender, RoutedEventArgs e)
     {
-        return value.Length <= maxLength ? value : value[..(maxLength - 1)] + "…";
+        if (sender is not Button { Tag: Guid targetId })
+        {
+            return;
+        }
+
+        var target = _plans.FirstOrDefault(plan => plan.Id == targetId);
+        var current = _plans.FirstOrDefault(plan => plan.IsActive);
+        if (target is null || current is null || target.Id == current.Id)
+        {
+            return;
+        }
+
+        if (_localState.Settings.ConfirmBeforeSwitching)
+        {
+            var dialog = new SwitchPreviewWindow(current, target, "Ручное переключение");
+            dialog.Owner = this;
+            if (dialog.ShowDialog() != true)
+            {
+                FooterStatusText.Text = "Переключение отменено";
+                return;
+            }
+        }
+
+        var applied = await ApplyPlanWithBackupAsync(current, target, isUndo: false, "Ручное переключение", CancellationToken.None);
+        if (applied)
+        {
+            await RefreshAsync(evaluateAutomaticRules: false);
+        }
+    }
+
+    private async void UndoButton_Click(object sender, RoutedEventArgs e)
+    {
+        var backup = _localState.LastSwitchBackup;
+        var current = _plans.FirstOrDefault(plan => plan.IsActive);
+        if (backup is null || backup.IsReverted || current is null)
+        {
+            return;
+        }
+
+        var target = new PowerPlanInfo
+        {
+            Id = backup.PreviousPlanId,
+            Name = backup.PreviousPlanName,
+            IsActive = false
+        };
+
+        if (_localState.Settings.ConfirmBeforeSwitching)
+        {
+            var dialog = new SwitchPreviewWindow(current, target, "Отмена последнего переключения");
+            dialog.Owner = this;
+            if (dialog.ShowDialog() != true)
+            {
+                FooterStatusText.Text = "Отмена переключения остановлена";
+                return;
+            }
+        }
+
+        var reverted = await ApplyPlanWithBackupAsync(current, target, isUndo: true, "Отмена переключения", CancellationToken.None);
+        if (reverted)
+        {
+            LocalDataStore.MarkBackupReverted(_localState, DateTimeOffset.Now);
+            await _store.SaveAsync(_localState);
+            await RefreshAsync(evaluateAutomaticRules: false);
+        }
+    }
+
+    private async Task<bool> ApplyPlanWithBackupAsync(
+        PowerPlanInfo current,
+        PowerPlanInfo target,
+        bool isUndo,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        var now = DateTimeOffset.Now;
+        var record = new PowerPlanSwitchRecord
+        {
+            OccurredAt = now,
+            FromPlanId = current.Id,
+            FromPlanName = current.Name,
+            ToPlanId = target.Id,
+            ToPlanName = target.Name,
+            IsUndo = isUndo
+        };
+
+        if (!isUndo)
+        {
+            LocalDataStore.SetBackup(_localState, new PowerPlanBackup
+            {
+                PreviousPlanId = current.Id,
+                PreviousPlanName = current.Name,
+                AppliedPlanId = target.Id,
+                AppliedPlanName = target.Name,
+                CreatedAt = now
+            });
+        }
+
+        try
+        {
+            FooterStatusText.Text = $"Применяю план: {target.Name}…";
+            await _planManager.ApplyPlanAsync(target.Id, cancellationToken);
+            record.Succeeded = true;
+            FooterStatusText.Text = isUndo ? "Предыдущий план восстановлен" : $"План применён: {target.Name}";
+        }
+        catch (OperationCanceledException)
+        {
+            record.Error = "Операция отменена.";
+            FooterStatusText.Text = "Переключение остановлено";
+        }
+        catch (Exception exception)
+        {
+            record.Error = exception.Message;
+            ShowError("План не применён", "Windows не изменила активный план. " + exception.Message);
+            FooterStatusText.Text = "Нужна повторная проверка";
+        }
+
+        if (!record.Succeeded && !isUndo)
+        {
+            _localState.LastSwitchBackup = null;
+        }
+
+        LocalDataStore.AddSwitchRecord(_localState, record);
+        await _store.SaveAsync(_localState);
+        RenderUndo();
+        return record.Succeeded;
+    }
+
+    private void RenderUndo()
+    {
+        UndoButton.Visibility = _localState.LastSwitchBackup is { IsReverted: false }
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private void RenderHistory()
+    {
+        var recent = _localState.History.Take(3).ToList();
+        OverviewHistoryItems.ItemsSource = recent;
+        HistoryItems.ItemsSource = _localState.History;
+        SwitchHistoryItems.ItemsSource = _localState.SwitchHistory;
+        OverviewHistoryEmpty.Visibility = recent.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        HistoryEmpty.Visibility = _localState.History.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SwitchHistoryEmpty.Visibility = _localState.SwitchHistory.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void RenderRules()
+    {
+        RuleTargetComboBox.ItemsSource = _plans;
+        if (RuleTargetComboBox.SelectedItem is null)
+        {
+            RuleTargetComboBox.SelectedItem = _plans.FirstOrDefault(plan => plan.IsActive) ?? _plans.FirstOrDefault();
+        }
+
+        RulesItems.Items.Clear();
+        foreach (var rule in _localState.Rules)
+        {
+            RulesItems.Items.Add(CreateRuleCard(rule));
+        }
+
+        RulesEmpty.Visibility = _localState.Rules.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private Border CreateRuleCard(PowerRouteRule rule)
+    {
+        var border = new Border
+        {
+            Style = (Style)FindResource("CardBorderStyle"),
+            Margin = new Thickness(0, 0, 0, 14)
+        };
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var stack = new StackPanel();
+        stack.Children.Add(new TextBlock { Text = rule.Summary, Style = (Style)FindResource("BodyTextStyle"), FontWeight = FontWeights.SemiBold });
+        stack.Children.Add(new TextBlock { Text = rule.LastMatchedAt is null ? "Ещё не срабатывало" : $"Последнее срабатывание: {rule.LastMatchedAt.Value.LocalDateTime:dd.MM.yyyy HH:mm}", Style = (Style)FindResource("MutedTextStyle"), Margin = new Thickness(0, 5, 0, 0) });
+        grid.Children.Add(stack);
+
+        var toggle = new CheckBox
+        {
+            Content = rule.StateLabel,
+            IsChecked = rule.IsEnabled,
+            Tag = rule.Id,
+            Style = (Style)FindResource("CheckBoxStyle"),
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(20, 0, 14, 0)
+        };
+        toggle.Click += RuleToggle_Click;
+        Grid.SetColumn(toggle, 1);
+        grid.Children.Add(toggle);
+
+        var delete = new Button
+        {
+            Content = "Удалить",
+            Tag = rule.Id,
+            Style = (Style)FindResource("SecondaryButtonStyle"),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        delete.Click += DeleteRuleButton_Click;
+        Grid.SetColumn(delete, 2);
+        grid.Children.Add(delete);
+        border.Child = grid;
+        return border;
+    }
+
+    private async void SaveRuleButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (RuleSourceComboBox.SelectedItem is not RuleSourceOption source || RuleTargetComboBox.SelectedItem is not PowerPlanInfo target)
+        {
+            ShowError("Правило не сохранено", "Выберите источник питания и план назначения.");
+            return;
+        }
+
+        var rule = _localState.Rules.FirstOrDefault(item => item.Source == source.Source);
+        if (rule is null)
+        {
+            rule = new PowerRouteRule { Source = source.Source };
+            _localState.Rules.Add(rule);
+        }
+
+        rule.Name = $"{source.Label} → {target.Name}";
+        rule.TargetPlanId = target.Id;
+        rule.TargetPlanName = target.Name;
+        rule.IsEnabled = RuleEnabledCheckBox.IsChecked == true;
+        await _store.SaveAsync(_localState);
+        RenderRules();
+        FooterStatusText.Text = "Правило сохранено локально";
+    }
+
+    private async void RuleToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is CheckBox { Tag: Guid ruleId })
+        {
+            var rule = _localState.Rules.FirstOrDefault(item => item.Id == ruleId);
+            if (rule is not null)
+            {
+                rule.IsEnabled = sender is CheckBox checkbox && checkbox.IsChecked == true;
+                await _store.SaveAsync(_localState);
+                RenderRules();
+            }
+        }
+    }
+
+    private async void DeleteRuleButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: Guid ruleId })
+        {
+            return;
+        }
+
+        var result = MessageBox.Show(this, "Удалить это правило?", "Удаление правила", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (result != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        _localState.Rules.RemoveAll(item => item.Id == ruleId);
+        await _store.SaveAsync(_localState);
+        RenderRules();
+        FooterStatusText.Text = "Правило удалено";
+    }
+
+    private void RenderSettings()
+    {
+        ConfirmSwitchCheckBox.IsChecked = _localState.Settings.ConfirmBeforeSwitching;
+        AutomaticRulesCheckBox.IsChecked = _localState.Settings.AutomaticRulesEnabled;
+        HotkeysCheckBox.IsChecked = _localState.Settings.HotkeysEnabled;
+    }
+
+    private async void SettingsCheckBox_Click(object sender, RoutedEventArgs e)
+    {
+        _localState.Settings.ConfirmBeforeSwitching = ConfirmSwitchCheckBox.IsChecked == true;
+        _localState.Settings.AutomaticRulesEnabled = AutomaticRulesCheckBox.IsChecked == true;
+        _localState.Settings.HotkeysEnabled = HotkeysCheckBox.IsChecked == true;
+        await _store.SaveAsync(_localState);
+        FooterStatusText.Text = "Настройки сохранены";
+    }
+
+    private async void LightThemeButton_Click(object sender, RoutedEventArgs e)
+    {
+        await SetThemeAsync("Light");
+    }
+
+    private async void DarkThemeButton_Click(object sender, RoutedEventArgs e)
+    {
+        await SetThemeAsync("Dark");
+    }
+
+    private async Task SetThemeAsync(string theme)
+    {
+        _localState.Settings.Theme = theme;
+        ApplyTheme(theme);
+        try
+        {
+            await _store.SaveAsync(_localState);
+            FooterStatusText.Text = theme == "Dark" ? "Тёмная тема сохранена" : "Светлая тема сохранена";
+        }
+        catch (Exception exception)
+        {
+            ShowError("Тему не удалось сохранить", exception.Message);
+        }
+    }
+
+    private void ApplyTheme(string theme)
+    {
+        ((App)Application.Current).ApplyTheme(theme);
+        DataPathText.Text = $"Файл состояния: {_store.DataFilePath}";
     }
 
     private void ShowError(string title, string message)
@@ -248,9 +628,9 @@ public partial class MainWindow : Window
 
         var (title, subtitle) = section switch
         {
-            "Profiles" => ("Профили", "Планы питания, которые сообщает Windows"),
-            "Rules" => ("Правила", "Объяснения автоматического выбора профиля"),
-            "History" => ("История", "Локальные снимки состояния PowerRoute"),
+            "Profiles" => ("Профили", "Планы питания Windows и безопасное переключение"),
+            "Rules" => ("Правила", "Автоматизация по источнику питания"),
+            "History" => ("История", "Снимки состояния и переключения планов"),
             "Settings" => ("Настройки", "Поведение приложения и локальные данные"),
             _ => ("Обзор", "Состояние питания компьютера сейчас")
         };
@@ -258,35 +638,9 @@ public partial class MainWindow : Window
         PageSubtitle.Text = subtitle;
     }
 
-    private async void LightThemeButton_Click(object sender, RoutedEventArgs e)
+    private static string Shorten(string value, int maxLength)
     {
-        await SetThemeAsync("Light");
-    }
-
-    private async void DarkThemeButton_Click(object sender, RoutedEventArgs e)
-    {
-        await SetThemeAsync("Dark");
-    }
-
-    private async Task SetThemeAsync(string theme)
-    {
-        _localState.Settings.Theme = theme;
-        ApplyTheme(theme);
-        try
-        {
-            await _store.SaveAsync(_localState);
-            FooterStatusText.Text = theme == "Dark" ? "Тёмная тема сохранена" : "Светлая тема сохранена";
-        }
-        catch (Exception exception)
-        {
-            ShowError("Тему не удалось сохранить", exception.Message);
-        }
-    }
-
-    private void ApplyTheme(string theme)
-    {
-        ((App)Application.Current).ApplyTheme(theme);
-        DataPathText.Text = $"Файл состояния: {_store.DataFilePath}";
+        return value.Length <= maxLength ? value : value[..(maxLength - 1)] + "…";
     }
 
     private static DataTemplate CreateSnapshotTemplate()
@@ -296,7 +650,6 @@ public partial class MainWindow : Window
         border.SetValue(Border.PaddingProperty, new Thickness(0, 10, 0, 10));
         border.SetValue(Border.BorderBrushProperty, new DynamicResourceExtension("DividerBrush"));
         border.SetValue(Border.BorderThicknessProperty, new Thickness(0, 0, 0, 1));
-
         var dockPanel = new FrameworkElementFactory(typeof(DockPanel));
         border.AppendChild(dockPanel);
 
@@ -319,12 +672,54 @@ public partial class MainWindow : Window
         planText.SetValue(TextBlock.StyleProperty, Application.Current.FindResource("BodyTextStyle"));
         planText.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
         dockPanel.AppendChild(planText);
-
         template.VisualTree = border;
         return template;
     }
+
+    private static DataTemplate CreateSwitchTemplate()
+    {
+        var template = new DataTemplate(typeof(PowerPlanSwitchRecord));
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.PaddingProperty, new Thickness(0, 10, 0, 10));
+        border.SetValue(Border.BorderBrushProperty, new DynamicResourceExtension("DividerBrush"));
+        border.SetValue(Border.BorderThicknessProperty, new Thickness(0, 0, 0, 1));
+        var dockPanel = new FrameworkElementFactory(typeof(DockPanel));
+        border.AppendChild(dockPanel);
+
+        var dateText = new FrameworkElementFactory(typeof(TextBlock));
+        dateText.SetBinding(TextBlock.TextProperty, new Binding(nameof(PowerPlanSwitchRecord.OccurredLabel)));
+        dateText.SetValue(TextBlock.StyleProperty, Application.Current.FindResource("MutedTextStyle"));
+        dateText.SetValue(FrameworkElement.WidthProperty, 170d);
+        dateText.SetValue(DockPanel.DockProperty, Dock.Left);
+        dockPanel.AppendChild(dateText);
+
+        var resultText = new FrameworkElementFactory(typeof(TextBlock));
+        resultText.SetBinding(TextBlock.TextProperty, new Binding(nameof(PowerPlanSwitchRecord.ResultLabel)));
+        resultText.SetValue(TextBlock.StyleProperty, Application.Current.FindResource("MutedTextStyle"));
+        resultText.SetValue(FrameworkElement.WidthProperty, 90d);
+        resultText.SetValue(DockPanel.DockProperty, Dock.Right);
+        dockPanel.AppendChild(resultText);
+
+        var planText = new FrameworkElementFactory(typeof(TextBlock));
+        planText.SetBinding(TextBlock.TextProperty, new Binding(nameof(PowerPlanSwitchRecord.ToPlanName)));
+        planText.SetValue(TextBlock.StyleProperty, Application.Current.FindResource("BodyTextStyle"));
+        planText.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
+        dockPanel.AppendChild(planText);
+        template.VisualTree = border;
+        return template;
+    }
+
+    private sealed class RuleSourceOption
+    {
+        public RuleSourceOption(PowerRuleSource source, string label)
+        {
+            Source = source;
+            Label = label;
+        }
+
+        public PowerRuleSource Source { get; }
+        public string Label { get; }
+        public override string ToString() => Label;
+    }
 }
-
-
-
 

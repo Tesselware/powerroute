@@ -28,3 +28,9 @@ release/**/*.exe
 artifacts/**/*.zip
 artifacts/**/*.exe
 
+
+*.log
+
+
+src/PowerRoute.Installer/Payload/
+

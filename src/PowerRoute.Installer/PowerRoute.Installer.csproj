@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>PowerRouteSetup</AssemblyName>
+    <RootNamespace>PowerRoute.Installer</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup Condition="Exists('Payload\PowerRoute-0.3.0-win-x64-self-contained.zip')">
+    <EmbeddedResource Include="Payload\PowerRoute-0.3.0-win-x64-self-contained.zip">
+      <LogicalName>PowerRoute.Installer.Payload.zip</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+</Project>

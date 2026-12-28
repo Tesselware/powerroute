@@ -1,4 +1,4 @@
-# Tesselware PowerRoute 0.1.0
+# Tesselware PowerRoute 0.3.0
 [Product page](https://tesselware.github.io/site/apps/powerroute/) · [Latest release](https://github.com/Tesselware/powerroute/releases/latest) · [Actions](https://github.com/Tesselware/powerroute/actions)
 
 
@@ -11,12 +11,17 @@ PowerRoute, локальный менеджер профилей питания 
 - чтение активного плана через `PowerGetActiveScheme` и `PowerReadFriendlyName`
 - чтение источника питания и батареи через `GetSystemPowerStatus`
 - read-only fallback через `powercfg.exe /GETACTIVESCHEME`
+- перечисление системных планов через `powercfg.exe /LIST` и friendly name Windows API
+- переключение плана через `PowerSetActiveScheme` после preview и подтверждения
+- backup предыдущего плана и undo последнего переключения
+- правила по источнику питания с явным opt-in автоматизации
+- история операций переключения и горячие клавиши окна
 - рабочая навигация по обзору, профилям, правилам, истории и настройкам
 - локальная история последних 20 проверок
 - загрузка, успех, предупреждение и ошибка с повтором
 - unit tests, CI workflow и portable packaging
 
-Версия 0.1.0 работает в режиме только чтения. Она не меняет системные планы, не требует прав администратора и не отправляет данные в сеть.
+Версия 0.3.0 умеет менять активный план Windows. Ручное действие проходит через preview, backup и историю, а последнюю операцию можно отменить. Приложение не требует прав администратора и не отправляет данные в сеть.
 
 ## Требования Windows
 
@@ -38,7 +43,8 @@ dotnet run --project .\src\PowerRoute.App\PowerRoute.App.csproj --configuration 
 Запуск собранного файла:
 
 ```powershell
-.\src\PowerRoute.App\bin\Debug\net8.0-windows\PowerRoute.exe
+.\src\PowerRoute.App\bin\Debug
+et8.0-windows\PowerRoute.exe
 ```
 
 ## Проверка
@@ -56,13 +62,13 @@ CI workflow находится в `.github/workflows/ci.yml` и запускае
 .\scripts\package.ps1
 ```
 
-Обычный portable ZIP появится в `artifacts\PowerRoute-0.1.0-win-x64.zip`, self-contained вариант в `artifacts\PowerRoute-0.1.0-win-x64-self-contained.zip`. По умолчанию ZIP использует установленный .NET 8 Desktop Runtime. Для self-contained варианта:
+Обычный portable ZIP появится в `artifacts\PowerRoute-0.3.0-win-x64.zip`, self-contained вариант в `artifacts\PowerRoute-0.3.0-win-x64-self-contained.zip`. По умолчанию ZIP использует установленный .NET 8 Desktop Runtime. Для self-contained варианта:
 
 ```powershell
 .\scripts\package.ps1 -SelfContained
 ```
 
-Исходник Inno Setup находится в `installer\PowerRoute.iss`. Скрипт `scripts\build-installer.ps1` сначала создает ZIP, затем собирает installer, если `ISCC.exe` доступен в `PATH`.
+Installer source и bootstrapper находятся в `src\PowerRoute.Installer`. Скрипт `scripts\build-installer.ps1` создает self-contained `artifacts\installer\PowerRoute-0.3.0-Setup.exe`.
 
 ## Локальные данные
 
@@ -72,7 +78,7 @@ PowerRoute сохраняет состояние в:
 %LocalAppData%\Tesselware\PowerRoute\local-state.json
 ```
 
-Файл содержит выбранную тему и до 20 снимков состояния. Запись проходит через временный файл. Для локального QA можно указать `POWERROUTE_DATA_ROOT`, обычный запуск эту переменную не требует.
+Файл содержит тему, настройки подтверждения, правила, до 20 снимков состояния, до 30 операций переключения и последний backup. Запись проходит через временный файл. Для локального QA можно указать `POWERROUTE_DATA_ROOT`, обычный запуск эту переменную не требует.
 
 ## Структура
 
@@ -86,7 +92,8 @@ PowerRoute сохраняет состояние в:
 ├── src/
 │   ├── PowerRoute.App/
 │   ├── PowerRoute.Core/
-│   └── PowerRoute.Platform.Windows/
+│   ├── PowerRoute.Platform.Windows/
+│   └── PowerRoute.Installer/
 ├── tests/
 ├── scripts/
 ├── installer/
@@ -111,7 +118,13 @@ PowerRoute сохраняет состояние в:
 
 ## Безопасная граница
 
-Код платформы использует только read-only вызовы. `PowerSetActiveScheme`, операции записи параметров, Task Scheduler, реестр, сеть и elevation в релиз 0.1.0 не входят.
+Код платформы использует read-only API для чтения и `PowerSetActiveScheme` для выбранного пользователем плана. Операции записи параметров, Task Scheduler, реестр, сеть и elevation в релиз 0.3.0 не входят.
+
+
+
+
+
+
 
 
 

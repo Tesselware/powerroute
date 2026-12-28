@@ -8,7 +8,8 @@
         MinHeight="620"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource CanvasBrush}"
-        Foreground="{DynamicResource TextBrush}">
+        Foreground="{DynamicResource TextBrush}"
+        PreviewKeyDown="MainWindow_PreviewKeyDown">
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="246" />
@@ -47,7 +48,7 @@
                             <TextBlock Text="Системные настройки не меняются" Style="{StaticResource MutedTextStyle}" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0" />
                         </StackPanel>
                     </Border>
-                    <TextBlock Text="Release 0.1.0" Style="{StaticResource MutedTextStyle}" FontSize="11" />
+                    <TextBlock Text="Release 0.3.0" Style="{StaticResource MutedTextStyle}" FontSize="11" />
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -105,6 +106,7 @@
                                 <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="30,0,0,0">
                                     <TextBlock Text="Снимок состояния" Style="{StaticResource MutedTextStyle}" HorizontalAlignment="Right" />
                                     <TextBlock x:Name="SnapshotTimeText" Text="Нет данных" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" HorizontalAlignment="Right" Margin="0,5,0,0" />
+                                    <Button x:Name="UndoButton" Content="Отменить переключение" Click="UndoButton_Click" Style="{StaticResource SecondaryButtonStyle}" Visibility="Collapsed" Margin="0,12,0,0" />
                                 </StackPanel>
                             </Grid>
                         </Border>
@@ -185,7 +187,8 @@
                         <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,18">
                             <StackPanel>
                                 <TextBlock Text="Системные профили" Style="{StaticResource SectionTitleTextStyle}" />
-                                <TextBlock Text="PowerRoute показывает план, который Windows использует сейчас. В этом релизе доступно только безопасное чтение." Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                <TextBlock Text="Выберите план Windows для переключения. Перед изменением PowerRoute покажет preview и сохранит backup предыдущего плана." Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                <TextBlock x:Name="ProfilesStatusText" Text="Планы загружаются…" Style="{StaticResource MutedTextStyle}" Margin="0,10,0,0" />
                             </StackPanel>
                         </Border>
                         <ItemsControl x:Name="ProfilesItems" />
@@ -197,15 +200,22 @@
                         <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,18">
                             <StackPanel>
                                 <TextBlock Text="Автоматические правила" Style="{StaticResource SectionTitleTextStyle}" />
-                                <TextBlock Text="В версии 0.1.0 автоматические правила выключены. PowerRoute только читает системное состояние и не применяет изменения." Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                <TextBlock Text="Правило может предложить или применить план при смене источника питания. Автоматические действия выключены по умолчанию." Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,6,0,14" />
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="180" />
+                                        <ColumnDefinition Width="230" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox x:Name="RuleSourceComboBox" Grid.Column="0" Style="{StaticResource ComboBoxStyle}" />
+                                    <ComboBox x:Name="RuleTargetComboBox" Grid.Column="1" Style="{StaticResource ComboBoxStyle}" DisplayMemberPath="Name" Margin="12,0,0,0" />
+                                    <Button Grid.Column="2" Content="Сохранить правило" Click="SaveRuleButton_Click" Style="{StaticResource PrimaryButtonStyle}" Margin="12,0,0,0" />
+                                </Grid>
+                                <CheckBox x:Name="RuleEnabledCheckBox" Content="Включить это правило" IsChecked="True" Style="{StaticResource CheckBoxStyle}" Margin="0,14,0,0" />
                             </StackPanel>
                         </Border>
-                        <Border Style="{StaticResource CardBorderStyle}" Background="{DynamicResource AccentSoftBrush}">
-                            <StackPanel>
-                                <TextBlock Text="Активных правил нет" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
-                                <TextBlock Text="Правила не созданы. Текущий режим работы остаётся под контролем Windows, а PowerRoute сохраняет только снимки состояния." Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,6,0,0" />
-                            </StackPanel>
-                        </Border>
+                        <ItemsControl x:Name="RulesItems" />
+                        <TextBlock x:Name="RulesEmpty" Text="Правила не созданы." Style="{StaticResource MutedTextStyle}" Margin="0,12,0,0" />
                     </StackPanel>
                 </ScrollViewer>
 
@@ -218,7 +228,10 @@
                             </StackPanel>
                         </Border>
                         <ItemsControl x:Name="HistoryItems" />
-                        <TextBlock x:Name="HistoryEmpty" Text="История пока пуста." Style="{StaticResource MutedTextStyle}" Margin="0,12,0,0" />
+                        <TextBlock x:Name="HistoryEmpty" Text="История чтения пока пуста." Style="{StaticResource MutedTextStyle}" Margin="0,12,0,0" />
+                        <TextBlock Text="Переключения планов" Style="{StaticResource SectionTitleTextStyle}" Margin="0,24,0,0" />
+                        <ItemsControl x:Name="SwitchHistoryItems" Margin="0,8,0,0" />
+                        <TextBlock x:Name="SwitchHistoryEmpty" Text="Переключений пока нет." Style="{StaticResource MutedTextStyle}" Margin="0,12,0,0" />
                     </StackPanel>
                 </ScrollViewer>
 
@@ -242,9 +255,18 @@
                         </Border>
                         <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,18">
                             <StackPanel>
+                                <TextBlock Text="Безопасность и автоматизация" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
+                                <CheckBox x:Name="ConfirmSwitchCheckBox" Content="Показывать preview перед переключением" Style="{StaticResource CheckBoxStyle}" Click="SettingsCheckBox_Click" />
+                                <CheckBox x:Name="AutomaticRulesCheckBox" Content="Разрешить автоматические правила" Style="{StaticResource CheckBoxStyle}" Click="SettingsCheckBox_Click" />
+                                <CheckBox x:Name="HotkeysCheckBox" Content="Включить горячие клавиши" Style="{StaticResource CheckBoxStyle}" Click="SettingsCheckBox_Click" />
+                                <TextBlock Text="Ctrl+Shift+R обновляет состояние. Ctrl+Shift+P открывает профили. Ctrl+Shift+H открывает историю." Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,18">
+                            <StackPanel>
                                 <TextBlock Text="Локальные данные" Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold" />
                                 <TextBlock x:Name="DataPathText" Text="Путь загружается…" Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" Margin="0,5,0,0" />
-                                <TextBlock Text="Хранится только история проверок и выбранная тема." Style="{StaticResource MutedTextStyle}" Margin="0,5,0,0" />
+                                <TextBlock Text="Хранятся тема, правила, история чтения и история переключений." Style="{StaticResource MutedTextStyle}" Margin="0,5,0,0" />
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -260,5 +282,9 @@
         </Grid>
     </Grid>
 </Window>
+
+
+
+
 
 

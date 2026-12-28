@@ -1,21 +1,27 @@
 {
   "brand": "Tesselware Labs",
-  "product": "15-powerroute",
-  "version": "0.1.0",
+  "product": "PowerRoute",
+  "version": "0.3.0",
   "platform": "win-x64",
   "artifacts": [
     {
       "kind": "portable-zip",
-      "path": "artifacts\\PowerRoute-0.1.0-win-x64-self-contained.zip",
-      "sha256": "77A512FF013902D7A518EEBF949F51EA96F88E74BD754E1173147BE943BF8FF8",
-      "bytes": 72171036
+      "path": "artifacts\\PowerRoute-0.3.0-win-x64.zip",
+      "sha256": "1EA94D4F245E560CF08A50E5EE104ABF1F746E686B8F594E61D7E067866B7B60",
+      "bytes": 114827
+    },
+    {
+      "kind": "portable-self-contained-zip",
+      "path": "artifacts\\PowerRoute-0.3.0-win-x64-self-contained.zip",
+      "sha256": "857C57541C8E4506F07369172FA971982167E124CECAD846BCBF630C155D8AAC",
+      "bytes": 72185566
     },
     {
       "kind": "installer-exe",
-      "path": "artifacts\\installer\\PowerRoute-0.1.0-Setup.exe",
-      "sha256": "71209EF5F65ADF98657852B7981BA75DFF50915F8E531DB439C7F46B05F915C9",
-      "bytes": 2173184
+      "path": "artifacts\\installer\\PowerRoute-0.3.0-Setup.exe",
+      "sha256": "C976CE0D771149A2E37CAA9D988E990E3B85B94A72FE9423D4EA93D37D8F4C15",
+      "bytes": 233909751
     }
   ],
-  "generatedAt": "2026-12-26T04:08:58.4451897Z"
+  "generatedAt": "2026-12-28T08:23:30.3628913Z"
 }

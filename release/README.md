@@ -1,20 +1,20 @@
-# Release 0.1.0
+# Release 0.3.0
 
-PowerRoute 0.1.0 is a local read-only Windows 11 release from Tesselware Labs.
+PowerRoute 0.3.0 is a local Windows 11 release from Tesselware Labs with previewed plan switching, backup, undo and a self-contained installer EXE.
 
 ## Expected assets
 
-- `PowerRoute-0.1.0-win-x64.zip` from `scripts\package.ps1` and `PowerRoute-0.1.0-win-x64-self-contained.zip` from `scripts\package.ps1 -SelfContained`
-- `PowerRoute-0.1.0-Setup.exe` when Inno Setup is installed and `scripts\build-installer.ps1` succeeds
+- `PowerRoute-0.3.0-win-x64.zip` from `scripts\package.ps1` and `PowerRoute-0.3.0-win-x64-self-contained.zip` from `scripts\package.ps1 -SelfContained`
+- `PowerRoute-0.3.0-Setup.exe` from `scripts\build-installer.ps1`
 
 ## Reproduce the release
 
 ```powershell
 .\scripts\package.ps1 -SelfContained
-.\scripts\build-installer.ps1 -SelfContained
+.\scripts\build-installer.ps1
 ```
 
-The package is built from `src\PowerRoute.App\PowerRoute.App.csproj` with `dotnet publish`, `Release` configuration and `win-x64` runtime. The package includes the executable, LICENSE, privacy note and release README.
+The app and installer are built with `dotnet publish`, `Release` configuration and `win-x64` runtime. The installer embeds the self-contained PowerRoute ZIP. The package includes the executable, LICENSE, privacy note and release README.
 
 ## Release verification
 
@@ -24,5 +24,10 @@ dotnet build .\PowerRoute.sln --configuration Release
 dotnet test .\PowerRoute.sln --configuration Release --no-build
 ```
 
-The 0.1.0 release remains read-only. It does not change Windows power plans or send telemetry.
+The 0.3.0 release can change the active Windows plan after preview and confirmation. It includes a self-contained installer and does not send telemetry.
+
+
+
+
+
 

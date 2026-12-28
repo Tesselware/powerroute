@@ -13,7 +13,7 @@ $publishScript = Join-Path $PSScriptRoot "publish.ps1"
 $publishDirectory = Join-Path $projectRoot "artifacts\publish\$Runtime"
 $artifactDirectory = Join-Path $projectRoot "artifacts"
 $packageSuffix = if ($SelfContained.IsPresent) { "-self-contained" } else { "" }
-$packageName = "PowerRoute-0.1.0-$Runtime$packageSuffix"
+$packageName = "PowerRoute-0.3.0-$Runtime$packageSuffix"
 $stagingDirectory = Join-Path $artifactDirectory "staging\$packageName"
 $zipPath = Join-Path $artifactDirectory "$packageName.zip"
 
@@ -38,4 +38,6 @@ Copy-Item -LiteralPath (Join-Path $projectRoot "release\README.md") -Destination
 New-Item -ItemType Directory -Force -Path $artifactDirectory | Out-Null
 Compress-Archive -Path (Join-Path $stagingDirectory "*") -DestinationPath $zipPath -CompressionLevel Optimal -Force
 Write-Host "Portable package: $zipPath"
+
+
 

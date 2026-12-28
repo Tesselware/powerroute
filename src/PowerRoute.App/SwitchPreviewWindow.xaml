@@ -1,0 +1,57 @@
+<Window x:Class="PowerRoute.App.SwitchPreviewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Проверка переключения"
+        SizeToContent="WidthAndHeight"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Background="{DynamicResource CanvasBrush}"
+        Foreground="{DynamicResource TextBrush}">
+    <Grid Width="520" Margin="28">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <TextBlock Text="Проверьте переключение" Style="{StaticResource PageTitleTextStyle}" FontSize="24" />
+        <TextBlock x:Name="ReasonText" Grid.Row="1" Text="Ручное переключение" Style="{StaticResource MutedTextStyle}" Margin="0,6,0,20" />
+        <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}" Background="{DynamicResource AccentSoftBrush}">
+            <Grid>
+                <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+                <TextBlock Text="Текущий план" Style="{StaticResource MutedTextStyle}" />
+                <TextBlock x:Name="CurrentPlanText" Grid.Row="1" Text="Нет данных" Style="{StaticResource SectionTitleTextStyle}" Margin="0,4,0,14" />
+                <TextBlock Grid.Row="2" Text="PowerRoute сохранит его GUID в локальном backup перед изменением." Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" />
+            </Grid>
+        </Border>
+        <Border Grid.Row="3" Style="{StaticResource CardBorderStyle}" Margin="0,14,0,0">
+            <Grid>
+                <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+                <TextBlock Text="Новый план" Style="{StaticResource MutedTextStyle}" />
+                <TextBlock x:Name="TargetPlanText" Grid.Row="1" Text="Нет данных" Style="{StaticResource SectionTitleTextStyle}" Margin="0,4,0,8" />
+                <TextBlock x:Name="TargetPlanIdText" Grid.Row="2" Text="GUID" Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" />
+            </Grid>
+        </Border>
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
+            <Button Content="Отмена" IsCancel="True" Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,10,0" />
+            <Button Content="Применить план" IsDefault="True" Click="ApplyButton_Click" Style="{StaticResource PrimaryButtonStyle}" />
+        </StackPanel>
+    </Grid>
+</Window>
+
+
+

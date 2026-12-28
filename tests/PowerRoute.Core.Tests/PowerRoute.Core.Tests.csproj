@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\PowerRoute.Core\PowerRoute.Core.csproj" />
+    <ProjectReference Include="..\..\src\PowerRoute.Platform.Windows\PowerRoute.Platform.Windows.csproj" />
   </ItemGroup>
 
 </Project>
