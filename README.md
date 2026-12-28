@@ -1,3 +1,6 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Tesselware/.github/main/assets/tesselware-mark.svg" width="72" alt="Tesselware" />
+</p>
 # Tesselware PowerRoute 0.3.0
 [Product page](https://tesselware.github.io/site/apps/powerroute/) · [Latest release](https://github.com/Tesselware/powerroute/releases/latest) · [Actions](https://github.com/Tesselware/powerroute/actions)
 
